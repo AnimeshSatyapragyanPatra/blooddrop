@@ -95,6 +95,14 @@ prohibited case cannot be expressed: `charges` has a payer and no donor payee.
 Amounts are integer paise, resolved at booking and then frozen, so a later
 change to the fee configuration cannot rewrite what somebody was quoted.
 
+**Donor credits.** A confirmed donation earns the donor credit
+([`credits.js`](backend/src/lib/credits.js)), held as a ledger rather than a
+balance. It is set against **BloodDrop's service fee only** if they later raise
+a request themselves — it has no cash value, cannot be transferred or withdrawn,
+expires, and never reduces the blood bank's processing charge. A waiver of our
+fee, not a payment for blood. Granted on the facility's confirmation, not on the
+booking, so a slot nobody attended earns nothing.
+
 **Verified requesters.** Hospitals and blood banks submit a registration number;
 a moderator checks it. The badge is a snapshot taken when the request is posted,
 and cannot be self-assigned.

@@ -13,6 +13,21 @@ function startOfDay(date) {
 }
 
 /**
+ * A calendar date in the server's own timezone, as YYYY-MM-DD.
+ *
+ * Formatting through UTC is the obvious thing to reach for and is wrong here:
+ * it converts first, so east of Greenwich every local time before the UTC
+ * offset lands on the previous day. In IST that is every donation recorded
+ * between midnight and 05:30, which made the 90-day gap come out as 89 and
+ * moved the eligible-on date a day earlier.
+ */
+export function localDateString(date = new Date()) {
+  const d = new Date(date);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
  * Eligibility view for a donor, derived purely from their last donation date.
  * A donor who has never donated (or has no recorded date) is eligible.
  */
@@ -31,9 +46,9 @@ export function eligibility(lastDonationDate, now = new Date()) {
 
   return {
     eligible: daysRemaining <= 0,
-    eligibleOn: eligibleOn.toISOString().slice(0, 10),
+    eligibleOn: localDateString(eligibleOn),
     daysRemaining: Math.max(0, daysRemaining),
-    lastDonationDate: last.toISOString().slice(0, 10),
+    lastDonationDate: localDateString(last),
   };
 }
 

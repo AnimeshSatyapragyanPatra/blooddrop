@@ -341,6 +341,12 @@ try {
   check("amounts are whole paise, not floats",
         Number.isInteger(charge.processingFeePaise) && Number.isInteger(charge.platformFeePaise));
 
+  // Credits. A donor earns credit when a facility confirms the donation, and
+  // can set it against OUR fee later — never against the blood bank's charge,
+  // and never as money.
+  const before = await call("/api/me/credits", { token: donorToken2 });
+  check("a donor starts with no credit", before.balancePaise === 0, before.balance);
+
   // Re-booking moves the slot; it must not bill the donation twice.
   const nextFree = slotPage.days.flatMap((d) => d.slots).filter((x) => !x.full && x.at !== freeSlot.at)[0];
   if (nextFree) {
@@ -390,6 +396,21 @@ try {
   check("eligibility clock reset by the facility's record", afterDonor.donor.eligibility.eligible === false);
   check("donation credited to the donor",
     afterDonor.donor.reliability.donationsConfirmed === beforeDonor.donor.reliability.donationsConfirmed + 1);
+
+  // The credit is granted by the confirmation, not by the booking: a slot
+  // nobody turned up to must earn nothing.
+  const afterCredit = await call("/api/me/credits", { token: donorToken2 });
+  check("confirming a donation earns credit", afterCredit.balancePaise > 0, afterCredit.balance);
+  check("the grant is on the ledger",
+        afterCredit.entries.some((e) => e.direction === "earned"));
+
+  // Confirming again must not mint a second grant.
+  await call(`/api/appointments/${appointment.appointment.id}/confirm`, {
+    method: "POST", token: staffToken, expect: 400, body: { outcome: "completed" },
+  });
+  const stillCredit = await call("/api/me/credits", { token: donorToken2 });
+  check("a second confirmation mints no extra credit",
+        stillCredit.balancePaise === afterCredit.balancePaise);
 
   const mirrored = await call(`/api/requests/${booked.request.id}`, { token: hospitalToken });
   check("requester's board reflects the bank's record",

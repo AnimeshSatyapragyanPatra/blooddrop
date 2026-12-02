@@ -4,6 +4,7 @@ import { getMyDonorProfile, upsertMyDonorProfile, setPaused } from "../controlle
 import { listMyReports, requestVerification } from "../controllers/reportController.js";
 import { listMyAppointments } from "../controllers/appointmentController.js";
 import { submitDocument, listMyDocuments } from "../controllers/documentController.js";
+import { myCredits } from "../controllers/creditController.js";
 
 const router = Router();
 router.get("/", me);
@@ -11,6 +12,7 @@ router.get("/donor", getMyDonorProfile);
 router.put("/donor", upsertMyDonorProfile);
 router.patch("/donor/paused", setPaused);
 router.get("/appointments", listMyAppointments);
+router.get("/credits", myCredits);
 router.get("/documents", listMyDocuments);
 router.post("/documents", submitDocument);
 router.get("/reports", listMyReports);

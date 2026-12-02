@@ -314,6 +314,22 @@ def project_report(f):
 
 
     s += [PageBreak()]
+    s += [Paragraph("2.5 Credits earned by donating", H2), Paragraph(
+        "A donor cannot be paid, but they can be given a reason to come back. When a facility "
+        "confirms a donation, the donor earns credit which is set against <i>BloodDrop's own service "
+        "fee</i> if they later raise a request of their own. It is a waiver of what we would charge "
+        "them, and the distinction is load-bearing: the credit has no cash value, cannot be "
+        "withdrawn or transferred, expires, and can never reduce the facility's processing charge, "
+        "which is the clinical cost and is owed to the blood bank in full.", BODY)]
+    s += [Paragraph(
+        "Credit is held as a ledger rather than a balance column, so every grant and every "
+        "redemption is a row that explains itself and an error is visible instead of overwritten. "
+        "The grant is made when the facility confirms the donation, not when the slot is booked, so "
+        "a booking nobody attended earns nothing; a partial unique index on the ledger makes a "
+        "second confirmation of the same appointment mint nothing further. Redemption takes the "
+        "platform fee as its ceiling, which is what prevents the prohibited case from being "
+        "reachable at all.", BODY)]
+
     s += [Paragraph("3. Trust and safety", H1), Paragraph(
         "An app that broadcasts medical need and personal contact details creates risks of its own. "
         "Five mechanisms address them.", BODY)]

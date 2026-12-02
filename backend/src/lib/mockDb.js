@@ -31,6 +31,7 @@ const TABLES = [
   "responses",
   "appointments",
   "charges",
+  "donor_credits",
   "donor_documents",
   "reports",
   "verifications",
@@ -414,8 +415,10 @@ const TABLE_DEFAULTS = {
   }),
   alerts: () => ({ id: randomUUID(), status: "sent", sent_at: new Date().toISOString() }),
   responses: () => ({ id: randomUUID(), outcome: null, responded_at: new Date().toISOString() }),
+  donor_credits: () => ({ id: randomUUID(), appointment_id: null, charge_id: null,
+    expires_at: null, created_at: new Date().toISOString() }),
   charges: () => ({ id: randomUUID(), status: "pending", waived_reason: null,
-    settled_at: null, created_at: new Date().toISOString() }),
+    settled_at: null, credit_applied_paise: 0, created_at: new Date().toISOString() }),
   reports: () => ({ id: randomUUID(), status: "open", created_at: new Date().toISOString() }),
   verifications: () => ({ id: randomUUID(), status: "pending", created_at: new Date().toISOString() }),
   notifications: () => ({ id: randomUUID(), read: false, created_at: new Date().toISOString() }),
@@ -427,6 +430,14 @@ const TABLE_DEFAULTS = {
 // against real Postgres.
 // Only the two the controllers actually lean on: profiles and donors are
 // written through upsert, which resolves its own conflicts.
+const UNIQUE_PARTIAL = {
+  // Mirrors donor_credits_one_grant_per_appointment: the constraint applies
+  // only to grant rows, so redemptions can share an appointment freely.
+  donor_credits: [
+    { cols: ["appointment_id"], when: (r) => r.reason === "donation_confirmed" && r.appointment_id },
+  ],
+};
+
 const UNIQUE_KEYS = {
   charges: [["appointment_id"]],
   alerts: [["request_id", "donor_user_id"]],
@@ -435,6 +446,16 @@ const UNIQUE_KEYS = {
 
 /** The Postgres unique-violation SQLSTATE, or null when the row is free to insert. */
 function uniqueViolation(table, row) {
+  for (const { cols, when } of UNIQUE_PARTIAL[table] || []) {
+    if (!when(row)) continue;
+    const clash = db[table].some((existing) => when(existing) && cols.every((c) => existing[c] === row[c]));
+    if (clash) {
+      return {
+        code: "23505",
+        message: `duplicate key value violates unique constraint "${table}_${cols.join("_")}_key"`,
+      };
+    }
+  }
   for (const key of UNIQUE_KEYS[table] || []) {
     const clash = db[table].some((existing) => key.every((col) => existing[col] === row[col]));
     if (clash) {
@@ -650,7 +671,13 @@ const RPCS = {
     if (!donor) return null;
 
     donor[p_field] = (donor[p_field] || 0) + p_delta;
-    if (p_reset_eligibility) donor.last_donation_date = new Date().toISOString().slice(0, 10);
+    // Same local-calendar rule as eligibility.js, or the mock and the
+    // reader disagree about what day it is.
+    if (p_reset_eligibility) {
+      const n = new Date();
+      const pad = (x) => String(x).padStart(2, "0");
+      donor.last_donation_date = `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`;
+    }
     persist();
     return null;
   },

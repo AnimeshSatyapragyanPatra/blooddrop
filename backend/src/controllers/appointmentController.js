@@ -13,6 +13,8 @@ import { maskName } from "../lib/privacy.js";
 import { facilityView } from "./facilityController.js";
 import { loadRequest } from "./requestController.js";
 import { formatPaise, quote, quoteView } from "../lib/fees.js";
+import { grantForDonation, redeemAgainstPlatformFee } from "../lib/credits.js";
+import { localDateString } from "../lib/eligibility.js";
 
 async function facilityById(id) {
   const { data } = await supabase.from("facilities").select("*").eq("id", id).maybeSingle();
@@ -137,6 +139,18 @@ export async function bookSlot(req, res) {
     .eq("appointment_id", saved.id)
     .maybeSingle();
 
+  // The payer may be a past donor. Their credit comes off our service fee and
+  // only our service fee — the facility is paid in full either way.
+  let creditApplied = 0;
+  if (!priorCharge && priced.platformFeePaise > 0) {
+    ({ applied: creditApplied } = await redeemAgainstPlatformFee({
+      userId: request.requester_id,
+      platformFeePaise: priced.platformFeePaise,
+    }));
+    chargeRow.credit_applied_paise = creditApplied;
+    chargeRow.total_paise = priced.totalPaise - creditApplied;
+  }
+
   // Re-booking the same response moves the slot; it must not raise a second
   // charge for one donation.
   const { error: chargeError } = priorCharge
@@ -161,7 +175,13 @@ export async function bookSlot(req, res) {
 
   res.status(201).json({
     appointment: appointmentView(saved, { facility, request }),
-    charge: quoteView(priced),
+    charge: {
+      ...quoteView(priced),
+      creditAppliedPaise: creditApplied,
+      creditApplied: formatPaise(creditApplied),
+      payableTotalPaise: priced.totalPaise - creditApplied,
+      payableTotal: formatPaise(priced.totalPaise - creditApplied),
+    },
   });
 }
 
@@ -313,10 +333,21 @@ export async function confirmAppointment(req, res) {
       outcome === "completed"
         ? {
             donations_confirmed: (donor.donations_confirmed || 0) + 1,
-            last_donation_date: new Date().toISOString().slice(0, 10),
+            last_donation_date: localDateString(),
           }
         : { no_shows: (donor.no_shows || 0) + 1 };
     await supabase.from("donors").update(update).eq("user_id", donor.user_id);
+  }
+
+  // Credit the donor for a donation the facility actually witnessed. Granted
+  // here rather than at booking, so a booking nobody turned up to earns
+  // nothing. The credit is a waiver of our own fee, never a payment.
+  let granted = 0;
+  if (outcome === "completed") {
+    ({ granted } = await grantForDonation({
+      userId: appointment.donor_user_id,
+      appointmentId: appointment.id,
+    }));
   }
 
   // Mirror onto the response so the requester's board stays truthful.
@@ -333,7 +364,10 @@ export async function confirmAppointment(req, res) {
     title: outcome === "completed" ? "Donation recorded — thank you" : "Marked as a no-show",
     body:
       outcome === "completed"
-        ? "The blood bank confirmed your donation. Your eligibility clock has been reset to today."
+        ? "The blood bank confirmed your donation. Your eligibility clock has been reset to today." +
+          (granted
+            ? ` You have earned ${formatPaise(granted)} of BloodDrop credit, which goes against our service fee if you ever need to raise a request yourself.`
+            : "")
         : "The blood bank recorded that you did not attend your slot. If this is wrong, report it from the request.",
     requestId: appointment.request_id,
   });
@@ -348,5 +382,5 @@ export async function confirmAppointment(req, res) {
     });
   }
 
-  res.json({ ok: true, status: outcome });
+  res.json({ ok: true, status: outcome, creditGrantedPaise: granted });
 }
