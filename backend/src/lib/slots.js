@@ -84,3 +84,15 @@ export function isBookable(facility, isoTime, taken = [], now = new Date()) {
   if (match.full) return { ok: false, reason: "That slot is fully booked. Please pick another." };
   return { ok: true };
 }
+
+/**
+ * The seat numbers a slot at this facility holds, in the order we try them.
+ *
+ * Capacity is enforced by a unique index on (facility, slot, seat), not by
+ * counting rows here: two donors booking the last place in the same moment
+ * both read the same count, and only the database sees both writes.
+ */
+export function seatNumbers(facility) {
+  const capacity = Math.min(50, Math.max(1, facility.slot_capacity || 1));
+  return Array.from({ length: capacity }, (_, i) => i + 1);
+}

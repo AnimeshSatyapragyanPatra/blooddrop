@@ -29,7 +29,9 @@ def gather():
     controllers = sorted(p.stem for p in (ROOT / "backend/src/controllers").glob("*.js"))
 
     smoke = _read("backend/scripts/smoke.js")
-    assertions = len(re.findall(r"\bcheck\(", smoke))
+    # Indented calls only: the definition of check() sits at column 0 and is
+    # not an assertion, which used to make the printed figure one too many.
+    assertions = len(re.findall(r"^\s+check\(", smoke, re.M))
 
     fe = json.loads(_read("frontend/package.json"))
     be = json.loads(_read("backend/package.json"))

@@ -364,6 +364,69 @@ try {
   });
   check("a past slot is rejected", true);
 
+  // Capacity is a constraint, not a count we trust.
+  //
+  // Three donors book the last places in one slot in the same instant. The
+  // old code read "places remaining" and then inserted, so all three passed
+  // the check and all three got in. The unique seat index decides it now:
+  // exactly as many succeed as the slot holds, and the rest are told so.
+  const raceSlot = slotPage.days
+    .flatMap((d) => d.slots)
+    .find((sl) => !sl.full && sl.at !== freeSlot.at && sl.at !== nextFree?.at);
+
+  const racers = [];
+  for (let i = 0; i < 3; i += 1) {
+    const email = `racer${i}@blooddrop.test`;
+    await call("/api/auth/register", {
+      method: "POST", expect: 201,
+      body: {
+        name: `Racer ${i}`, email, phone: `+91 90000 1000${i}`, password: "Racer123!",
+        role: "donor", donor: { bloodGroup: "O-", lat: 23.5204 + i * 0.002, lng: 87.3119 },
+      },
+    });
+    racers.push(await login(email, "Racer123!"));
+  }
+
+  const raceReq = await call("/api/requests", {
+    method: "POST", token: hospitalToken, expect: 201,
+    body: {
+      bloodGroup: "O-", unitsNeeded: 1, hospitalName: bank.name, facilityId: bank.id,
+      lat: 23.5204, lng: 87.3119, urgency: "critical", radiusKm: 15, dispatch: false,
+    },
+  });
+  for (const token of racers) {
+    await call(`/api/requests/${raceReq.request.id}/respond`, {
+      method: "POST", token, body: { status: "available" },
+    });
+  }
+
+  const statuses = await Promise.all(
+    racers.map((token) =>
+      fetch(`${base}/api/requests/${raceReq.request.id}/book`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ scheduledAt: raceSlot.at, facilityId: bank.id }),
+      }).then((r) => r.status),
+    ),
+  );
+
+  // A loser is refused either by the capacity check (it read the slot after
+  // the winners committed) or by the seat index (it read before them and the
+  // insert lost). Both are correct; which one fires depends on the timing.
+  const won = statuses.filter((s) => s === 201).length;
+  const refused = statuses.filter((s) => s === 400 || s === 409).length;
+  check(`a ${raceSlot.remaining}-place slot admits ${raceSlot.remaining} of 3 simultaneous bookings`,
+        won === raceSlot.remaining, `won ${won} of ${statuses.join("/")}`);
+  check("the rest are refused rather than overbooking the slot",
+        refused === 3 - raceSlot.remaining, `statuses ${statuses.join("/")}`);
+  check("nobody got a server error out of the race", statuses.every((s) => s < 500),
+        statuses.join("/"));
+
+  const afterRace = await call(`/api/facilities/${bank.id}/slots`, { token: hospitalToken });
+  const afterSlot = afterRace.days.flatMap((d) => d.slots).find((sl) => sl.at === raceSlot.at);
+  check("the slot reads full afterwards", afterSlot?.full === true && afterSlot?.remaining === 0,
+        JSON.stringify(afterSlot));
+
   const myBookings = await call("/api/me/appointments", { token: donorToken2 });
   check("donor sees their booking", myBookings.appointments.some((a) => a.id === appointment.appointment.id));
 
@@ -505,6 +568,31 @@ try {
   check("request fulfilled", closed.request.status === "fulfilled");
   const afterClose = await call("/api/requests/nearby?radiusKm=40", { token: donorToken });
   check("closed request leaves the nearby feed", !afterClose.requests.some((r) => r.id === requestId));
+
+  // The seat constraint itself, straight at the database.
+  //
+  // The race above is refused by whichever guard sees it first, so it does not
+  // prove the backstop fires. This does: the same seat twice is rejected with
+  // Postgres's unique-violation code, and cancelling releases it — which is
+  // what a cancellation is for.
+  console.log("\nthe seat constraint (database level)");
+  const { supabase: db } = await import("../src/lib/supabase.js");
+  const seat = {
+    request_id: raceReq.request.id,
+    response_id: `seat-probe-${Date.now()}`,
+    donor_user_id: "seat-probe",
+    facility_id: bank.id,
+    scheduled_at: raceSlot.at,
+    seat_no: 1,
+  };
+  const dup = await db.from("appointments").insert(seat);
+  check("a second booking on the same seat is rejected", dup.error?.code === "23505",
+        JSON.stringify(dup.error));
+
+  await db.from("appointments").update({ status: "cancelled" })
+    .eq("facility_id", bank.id).eq("scheduled_at", raceSlot.at).eq("seat_no", 1);
+  const reuse = await db.from("appointments").insert({ ...seat, response_id: `seat-probe-2-${Date.now()}` });
+  check("cancelling a booking releases its seat", !reuse.error, JSON.stringify(reuse.error));
 } catch (err) {
   failures.push(`threw: ${err.message}`);
   console.error("\n!! " + err.message);

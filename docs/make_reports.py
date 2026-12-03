@@ -411,7 +411,9 @@ def project_report(f):
         "requests": "an emergency request and its alert radius",
         "alerts": "who was alerted for which request, and on what channel",
         "responses": "a donor's answer to an alert",
-        "appointments": "a booked donation slot at a facility",
+        "appointments": "a booked donation slot at a facility, and its seat in that slot",
+        "charges": "what a collection costs: the facility's fee, ours, and who pays",
+        "donor_credits": "the credit ledger - earned by donating, spent against our fee",
         "donor_documents": "proof of blood group and the review decision",
         "reports": "flags raised against a request or user",
         "verifications": "hospital / blood bank badge applications",
@@ -428,6 +430,34 @@ def project_report(f):
     s += [Paragraph(
         "and st_dwithin(d.geog,<br/>&nbsp;&nbsp;st_setsrid(st_makepoint(p_lng, p_lat), 4326)::geography,<br/>"
         "&nbsp;&nbsp;p_radius_km * 1000)", CODE)]
+
+    s += [Paragraph("5.2 Two people acting at once", H2), Paragraph(
+        "Sessions are stateless tokens: there is no server-side session record, so a donor on a phone "
+        "and a laptop are two equally valid callers and the server cannot tell a double-tap from two "
+        "devices. Rather than restrict sessions, every contested action is made safe at the database, "
+        "which is the only party that sees all the callers.", BODY)]
+    s += [table([
+        ["Contested action", "How it is settled"],
+        ["A donor answers the same alert twice",
+         "The row is inserted first and a unique violation on (request, donor) is read as a change of "
+         "mind. Reading and then branching cannot work: both callers see no reply yet."],
+        ["Two people record the same outcome",
+         "The guard is inside the write - update the outcome only where it is still unset. The loser "
+         "matches no rows and is told so, so the donor is never counted twice."],
+        ["Counters moved at the same moment",
+         "Incremented in SQL by a security-definer function, never read-modify-written in the "
+         "application, so no increment is lost."],
+        ["Two donors take the last place in a slot",
+         "Each booking holds a numbered seat and (facility, slot, seat) is unique. Capacity stops "
+         "being a number that is checked and becomes one the slot cannot exceed."],
+        ["A donation credited twice",
+         "A partial unique index on the granting rows, so a second confirmation of the same "
+         "appointment mints nothing."],
+    ], [52 * mm, 104 * mm])]
+    s += [Paragraph(
+        "No row locks are held across a request. The deployment is serverless, where the lifetime of a "
+        "request is not ours to control and a held lock becomes a stranded connection; a conditional "
+        "update or a unique constraint gives the same guarantee without holding anything.", BODY)]
 
     s += [Paragraph("6. Running without any accounts", H1), Paragraph(
         "The repository contains a hand-written in-memory stand-in for Supabase — its auth, its query "

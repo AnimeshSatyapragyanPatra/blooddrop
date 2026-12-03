@@ -408,6 +408,7 @@ const TABLE_DEFAULTS = {
   appointments: () => ({
     id: randomUUID(),
     status: "booked",
+    seat_no: 1,
     confirmed_by: null,
     confirmed_at: null,
     note: null,
@@ -431,6 +432,11 @@ const TABLE_DEFAULTS = {
 // Only the two the controllers actually lean on: profiles and donors are
 // written through upsert, which resolves its own conflicts.
 const UNIQUE_PARTIAL = {
+  // Mirrors appointments_one_booking_per_seat: capacity is a unique seat per
+  // slot, and a cancelled booking releases its seat.
+  appointments: [
+    { cols: ["facility_id", "scheduled_at", "seat_no"], when: (r) => r.status !== "cancelled" },
+  ],
   // Mirrors donor_credits_one_grant_per_appointment: the constraint applies
   // only to grant rows, so redemptions can share an appointment freely.
   donor_credits: [
@@ -444,11 +450,18 @@ const UNIQUE_KEYS = {
   responses: [["request_id", "donor_user_id"]],
 };
 
-/** The Postgres unique-violation SQLSTATE, or null when the row is free to insert. */
-function uniqueViolation(table, row) {
+/**
+ * The Postgres unique-violation SQLSTATE, or null when the row is free to write.
+ *
+ * `self` is the row being updated, which must not collide with itself —
+ * Postgres only compares a row against the others.
+ */
+function uniqueViolation(table, row, self = null) {
   for (const { cols, when } of UNIQUE_PARTIAL[table] || []) {
     if (!when(row)) continue;
-    const clash = db[table].some((existing) => when(existing) && cols.every((c) => existing[c] === row[c]));
+    const clash = db[table].some(
+      (existing) => existing !== self && when(existing) && cols.every((c) => existing[c] === row[c]),
+    );
     if (clash) {
       return {
         code: "23505",
@@ -457,7 +470,9 @@ function uniqueViolation(table, row) {
     }
   }
   for (const key of UNIQUE_KEYS[table] || []) {
-    const clash = db[table].some((existing) => key.every((col) => existing[col] === row[col]));
+    const clash = db[table].some(
+      (existing) => existing !== self && key.every((col) => existing[col] === row[col]),
+    );
     if (clash) {
       return {
         code: "23505",
@@ -570,6 +585,13 @@ class Query {
 
       if (this.op === "update") {
         const rows = this._rows();
+        // Checked on update as well as insert: a booking that moves to another
+        // slot has to clear the seat constraint the same way a new one does,
+        // or the mock would accept a write real Postgres rejects.
+        for (const row of rows) {
+          const violation = uniqueViolation(this.table, { ...row, ...this.payload }, row);
+          if (violation) return { data: null, error: violation };
+        }
         rows.forEach((r) => Object.assign(r, this.payload));
         persist();
         const mapped = rows.map((r) => project(r, this.cols));

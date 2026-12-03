@@ -6,7 +6,7 @@
 // letting a requester self-report would make the reliability score worth
 // nothing.
 import { supabase } from "../lib/supabase.js";
-import { isBookable } from "../lib/slots.js";
+import { isBookable, seatNumbers } from "../lib/slots.js";
 import { eligibility } from "../lib/eligibility.js";
 import { notifyInApp } from "../lib/notify.js";
 import { maskName } from "../lib/privacy.js";
@@ -73,19 +73,22 @@ export async function bookSlot(req, res) {
     return res.status(400).json({ error: "That facility is not verified, so it cannot take bookings." });
   }
 
-  const { data: taken } = await supabase
-    .from("appointments")
-    .select("scheduled_at, status")
-    .eq("facility_id", facility.id);
-
-  const check = isBookable(facility, req.body?.scheduledAt, taken || []);
-  if (!check.ok) return res.status(400).json({ error: check.reason });
-
   const { data: existing } = await supabase
     .from("appointments")
     .select("*")
     .eq("response_id", response.id)
     .maybeSingle();
+
+  const { data: taken } = await supabase
+    .from("appointments")
+    .select("id, scheduled_at, status")
+    .eq("facility_id", facility.id);
+
+  // A donor's own booking must not count against them: re-booking into the
+  // same slot would otherwise be refused as full by their own place in it.
+  const others = (taken || []).filter((a) => a.id !== existing?.id);
+  const check = isBookable(facility, req.body?.scheduledAt, others);
+  if (!check.ok) return res.status(400).json({ error: check.reason });
 
   const payload = {
     request_id: request.id,
@@ -96,20 +99,30 @@ export async function bookSlot(req, res) {
     status: "booked",
   };
 
+  // The capacity check above decides the error message; it cannot decide the
+  // outcome. Two donors booking the last place both read a slot with one left
+  // and both pass it — only the database sees both writes. So claim a seat and
+  // let the unique index on (facility, slot, seat) arbitrate: a 23505 means
+  // somebody else took that seat in the meantime, so try the next one. Running
+  // out of seats is the honest answer that the slot filled up mid-booking.
   let saved;
-  if (existing) {
-    const { data, error } = await supabase
-      .from("appointments")
-      .update(payload)
-      .eq("id", existing.id)
-      .select("*")
-      .single();
-    if (error) return res.status(500).json({ error: error.message });
-    saved = data;
-  } else {
-    const { data, error } = await supabase.from("appointments").insert(payload).select("*").single();
-    if (error) return res.status(500).json({ error: error.message });
-    saved = data;
+  for (const seat of seatNumbers(facility)) {
+    const row = { ...payload, seat_no: seat };
+    const { data, error } = existing
+      ? await supabase.from("appointments").update(row).eq("id", existing.id).select("*").single()
+      : await supabase.from("appointments").insert(row).select("*").single();
+
+    if (!error) {
+      saved = data;
+      break;
+    }
+    if (error.code !== "23505") return res.status(500).json({ error: error.message });
+  }
+
+  if (!saved) {
+    return res.status(409).json({
+      error: "That slot filled up while you were booking it. Please pick another time.",
+    });
   }
 
   // Price the collection and attach it to the booking. The payer is the

@@ -48,7 +48,7 @@ donation — the donor's 90-day clock resets and they drop out of matching.
 ```bash
 npm run smoke --prefix backend
 ```
-runs the whole flow above against the API (56 assertions) without a browser.
+runs the whole flow above against the API (117 assertions) without a browser.
 
 ## What it does
 
@@ -102,6 +102,16 @@ a request themselves — it has no cash value, cannot be transferred or withdraw
 expires, and never reduces the blood bank's processing charge. A waiver of our
 fee, not a payment for blood. Granted on the facility's confirmation, not on the
 booking, so a slot nobody attended earns nothing.
+
+**Slot capacity.** A facility advertises opening hours, a slot length and how
+many donors it can take at once; slots are derived from those rather than
+stored ([`slots.js`](backend/src/lib/slots.js)). Capacity is not a number the
+application checks and then trusts — every booking holds a numbered seat, and
+`(facility, slot, seat)` is unique in the database. Two donors taking the last
+place in the same instant both read a slot with one left, so a count can never
+settle it; the index can. The loser is offered the next seat, or told the slot
+filled up. A cancelled booking drops out of the partial index, which is how it
+releases its seat.
 
 **Verified requesters.** Hospitals and blood banks submit a registration number;
 a moderator checks it. The badge is a snapshot taken when the request is posted,
