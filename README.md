@@ -50,6 +50,16 @@ npm run smoke --prefix backend
 ```
 runs the whole flow above against the API (149 assertions) without a browser.
 
+```bash
+npm run demo
+```
+tells the same story out loud instead: a narrated run through posting a
+request, answering it, booking, confirmation, credit, payment and the safety
+rules, with the real figures the API returns. It boots the app on an ephemeral
+port against a throwaway copy of the demo data, so it is safe to run minutes
+before a presentation — and is the fallback if a live click-through misbehaves.
+The click-through itself is scripted in [docs/DEMO.md](docs/DEMO.md).
+
 ## What it does
 
 **Matching.** A request for A+ alerts O-, O+, A- and A+ donors — red-cell
@@ -207,7 +217,8 @@ The write-up and the slides live in [`docs/`](docs/) and are generated from the 
 |---|---|
 | `BloodDrop-Project-Report.pdf` | The full write-up: problem, design decisions, architecture, schema, testing, limitations |
 | `BloodDrop-Questions.pdf` | Likely questions and answers, split into frontend, backend and database |
-| `BloodDrop-Presentation.pptx` | The seminar deck — 17 slides with speaker notes |
+| `BloodDrop-Presentation.pptx` | The seminar deck — 18 slides with speaker notes |
+| `DEMO.md` | The demo runbook: the click-path, what to say, and what to do when something breaks |
 
 Regenerate them after any change:
 

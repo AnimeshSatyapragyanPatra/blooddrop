@@ -17,6 +17,9 @@ const NAV = {
     { to: "/requests/new", label: "Post a request", icon: IconPlus },
     { to: "/requests", label: "My requests", end: true, icon: IconList },
     { to: "/profile", label: "My donor profile", icon: IconUser },
+    // A donor holds credit and can post requests of their own, so billing is
+    // theirs too, not only a hospital's.
+    { to: "/billing", label: "Billing & credit", icon: IconCard },
   ],
   requester: [
     { to: "/requests", label: "My requests", end: true, icon: IconList },
