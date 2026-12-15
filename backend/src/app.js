@@ -17,6 +17,7 @@ import adminRoutes from "./routes/admin.js";
 import facilityRoutes from "./routes/facilities.js";
 import appointmentRoutes, { facilityRouter } from "./routes/appointments.js";
 import documentRoutes, { reviewRouter } from "./routes/documents.js";
+import billingRoutes, { chargeRouter } from "./routes/billing.js";
 
 const app = express();
 
@@ -49,6 +50,8 @@ app.use("/api/facilities", requireAuth, facilityRoutes);
 app.use("/api/appointments", requireAuth, appointmentRoutes);
 app.use("/api/facility", requireAuth, facilityRouter);
 app.use("/api/documents", requireAuth, documentRoutes);
+app.use("/api/billing", requireAuth, billingRoutes);
+app.use("/api/charges", requireAuth, chargeRouter);
 app.use("/api/admin/documents", requireAuth, reviewRouter);
 app.use("/api/admin", requireAuth, adminRoutes);
 

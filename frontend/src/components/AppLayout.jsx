@@ -5,7 +5,7 @@ import { api } from "../services/api.js";
 import { usePoll } from "../lib/usePoll.js";
 import {
   IconBell, IconPin, IconPlus, IconList, IconUser, IconSearch,
-  IconBadge, IconChart, IconFlag, IconShield, IconInbox,
+  IconBadge, IconChart, IconFlag, IconShield, IconInbox, IconCard,
 } from "./icons.jsx";
 import Logo from "./Logo.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
@@ -23,6 +23,7 @@ const NAV = {
     { to: "/requests/new", label: "Post a request", icon: IconPlus },
     { to: "/donors", label: "Find donors", icon: IconSearch },
     { to: "/profile", label: "Donor profile", icon: IconUser },
+    { to: "/billing", label: "Billing", icon: IconCard },
     { to: "/verification", label: "Get verified", icon: IconBadge },
   ],
   facility: [

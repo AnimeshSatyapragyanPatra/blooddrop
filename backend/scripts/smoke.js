@@ -559,6 +559,150 @@ try {
   check("verification surfaces in matching",
     verifiedInMatch.donors.some((d) => d.bloodGroupVerified === true));
 
+  console.log("\nbilling: subscriptions and payment (demo gateway)");
+
+  const plans = await call("/api/billing/plans", { token: hospitalToken });
+  check("plans listed with the free tier marked current",
+        plans.plans.find((p) => p.code === "payg")?.current === true);
+  check("the gateway says it is a demo", plans.gateway.demo === true && plans.gateway.provider === "demo");
+  check("a subscription is not sold as access to blood",
+        /does not buy blood/i.test(plans.note));
+
+  // A plan that cannot be bought is not a purchase.
+  await call("/api/billing/subscribe", {
+    method: "POST", token: hospitalToken, expect: 400, body: { planCode: "payg" },
+  });
+  check("the free tier cannot be bought", true);
+
+  const started = await call("/api/billing/subscribe", {
+    method: "POST", token: hospitalToken, expect: 201, body: { planCode: "institution" },
+  });
+  check("an order is opened for the plan price",
+        started.payment.amountPaise === 499900 && started.payment.status === "created");
+  check("the gateway offers a way to fail on purpose",
+        started.checkout.instruments.some((i) => i.token === "demo-failure"));
+
+  const capture = (token, id, body, expect) =>
+    call(`/api/billing/payments/${id}/capture`, { method: "POST", token, body, expect });
+
+  // The server verifies the gateway's report rather than believing it.
+  await capture(hospitalToken, started.payment.id,
+                { instrument: "demo-success", signature: "not-the-real-signature" }, 400);
+  check("an unverified report does not settle a payment", true);
+  const stillOpen = await call("/api/me/payments", { token: hospitalToken });
+  check("an unverified report leaves the payment open rather than killing it",
+        stillOpen.payments.find((x) => x.id === started.payment.id).status === "created");
+
+  const declined = await capture(hospitalToken, started.payment.id,
+                                 { instrument: "demo-failure", signature: started.checkout.signature }, 402);
+  check("a declined payment is recorded as failed", declined.payment.status === "failed");
+  const afterDecline = await call("/api/me/subscription", { token: hospitalToken });
+  check("a declined payment leaves the plan inactive", afterDecline.subscription.active === false);
+
+  // Second attempt, this time it goes through.
+  const retry = await call("/api/billing/subscribe", {
+    method: "POST", token: hospitalToken, expect: 201, body: { planCode: "institution" },
+  });
+  const paid = await capture(hospitalToken, retry.payment.id,
+                             { instrument: "demo-success", signature: retry.checkout.signature });
+  check("a verified payment settles", paid.payment.status === "paid" && Boolean(paid.payment.paymentId));
+  check("the subscription is now active", paid.subscription.active === true);
+  check("the plan the subscriber bought is the plan they get", paid.subscription.platformFeeBps === 0);
+
+  // The order id is the idempotency key: the same report twice settles once.
+  const replay = await capture(hospitalToken, retry.payment.id,
+                               { instrument: "demo-success", signature: retry.checkout.signature });
+  check("a replayed callback does not charge twice", replay.alreadySettled === true);
+  const payments = await call("/api/me/payments", { token: hospitalToken });
+  check("exactly one payment was taken", payments.payments.filter((x) => x.status === "paid").length === 1);
+
+  await call("/api/billing/subscribe", {
+    method: "POST", token: hospitalToken, expect: 409, body: { planCode: "care" },
+  });
+  check("you cannot subscribe twice over", true);
+
+  // What the subscription actually buys: our fee, not the blood bank's.
+  await call("/api/auth/register", {
+    method: "POST", expect: 201,
+    body: {
+      name: "Subscriber Donor", email: "subdonor@blooddrop.test", phone: "+91 90000 20001",
+      password: "SubDonor123!", role: "donor", donor: { bloodGroup: "O-", lat: 23.5214, lng: 87.3129 },
+    },
+  });
+  const subDonor = await login("subdonor@blooddrop.test", "SubDonor123!");
+  const subReq = await call("/api/requests", {
+    method: "POST", token: hospitalToken, expect: 201,
+    body: {
+      bloodGroup: "O-", unitsNeeded: 1, hospitalName: bank.name, facilityId: bank.id,
+      lat: 23.5204, lng: 87.3119, urgency: "urgent", radiusKm: 15, dispatch: false,
+    },
+  });
+  await call(`/api/requests/${subReq.request.id}/respond`, {
+    method: "POST", token: subDonor, body: { status: "available" },
+  });
+  const openSlot = (await call(`/api/facilities/${bank.id}/slots`, { token: subDonor }))
+    .days.flatMap((d) => d.slots).find((sl) => !sl.full);
+  const subBooking = await call(`/api/requests/${subReq.request.id}/book`, {
+    method: "POST", token: subDonor, expect: 201,
+    body: { scheduledAt: openSlot.at, facilityId: bank.id },
+  });
+  check("a subscriber pays no BloodDrop service fee", subBooking.charge.platformFeePaise === 0,
+        String(subBooking.charge.platformFeePaise));
+  check("the blood bank is still paid in full", subBooking.charge.processingFeePaise > 0,
+        String(subBooking.charge.processingFeePaise));
+
+  // Paying a collection charge through the same gateway.
+  const owed = await call("/api/me/charges", { token: hospitalToken });
+  const toPay = owed.charges.find((c) => c.status === "pending" && c.totalPaise > 0);
+  check("a requester can see what they owe", Boolean(toPay));
+  check("the charge says the donor is paid none of it", /never|not.*donor|no part/i.test(toPay.note));
+
+  await call(`/api/charges/${toPay.id}/pay`, { method: "POST", token: subDonor, expect: 403 });
+  check("somebody else's charge cannot be paid by you", true);
+
+  const chargeOrder = await call(`/api/charges/${toPay.id}/pay`, {
+    method: "POST", token: hospitalToken, expect: 201,
+  });
+  check("an order is opened for the amount owed", chargeOrder.payment.amountPaise === toPay.totalPaise);
+
+  const reopened = await call(`/api/charges/${toPay.id}/pay`, { method: "POST", token: hospitalToken });
+  check("re-opening the page reuses the order instead of raising a second one",
+        reopened.reused === true && reopened.payment.id === chargeOrder.payment.id);
+
+  const chargePaid = await capture(hospitalToken, chargeOrder.payment.id,
+                                   { instrument: "demo-success", signature: chargeOrder.checkout.signature });
+  check("the charge is settled by the payment", chargePaid.charge.status === "paid");
+  const settled = await call("/api/me/charges", { token: hospitalToken });
+  check("the settled charge is no longer outstanding",
+        settled.charges.find((c) => c.id === toPay.id).status === "paid");
+  await call(`/api/charges/${toPay.id}/pay`, { method: "POST", token: hospitalToken, expect: 400 });
+  check("a charge already paid cannot be paid again", true);
+
+  // Credit is spendable on a subscription, because a subscription is our
+  // service and not blood.
+  const donorCredit = await call("/api/me/credits", { token: donorToken2 });
+  if (donorCredit.balancePaise > 0) {
+    const withCredit = await call("/api/billing/subscribe", {
+      method: "POST", token: donorToken2, expect: 201, body: { planCode: "care" },
+    });
+    check("credit comes off the subscription price",
+          withCredit.payment.creditAppliedPaise === Math.min(donorCredit.balancePaise, 99900));
+    check("the gateway is only asked for what is left",
+          withCredit.payment.amountPaise === 99900 - withCredit.payment.creditAppliedPaise);
+
+    const lost = await capture(donorToken2, withCredit.payment.id,
+                               { instrument: "demo-insufficient", signature: withCredit.checkout.signature }, 402);
+    check("a failed subscription payment is marked failed", lost.payment.status === "failed");
+    const backAgain = await call("/api/me/credits", { token: donorToken2 });
+    check("credit spent on a payment that failed is given back",
+          backAgain.balancePaise === donorCredit.balancePaise, 
+          `${backAgain.balancePaise} vs ${donorCredit.balancePaise}`);
+  }
+
+  const cancelled = await call("/api/billing/subscription/cancel", { method: "POST", token: hospitalToken });
+  check("a subscription can be cancelled", cancelled.subscription.active === false);
+  check("cancelling says plainly that nothing is refunded", /not refunded/i.test(cancelled.note));
+
   console.log("\nclosing");
   const closed = await call(`/api/requests/${requestId}/close`, {
     method: "POST",

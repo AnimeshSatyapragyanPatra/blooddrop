@@ -5,6 +5,7 @@ import { listMyReports, requestVerification } from "../controllers/reportControl
 import { listMyAppointments } from "../controllers/appointmentController.js";
 import { submitDocument, listMyDocuments } from "../controllers/documentController.js";
 import { myCredits } from "../controllers/creditController.js";
+import { mySubscription, myPayments, myCharges } from "../controllers/billingController.js";
 
 const router = Router();
 router.get("/", me);
@@ -13,6 +14,9 @@ router.put("/donor", upsertMyDonorProfile);
 router.patch("/donor/paused", setPaused);
 router.get("/appointments", listMyAppointments);
 router.get("/credits", myCredits);
+router.get("/subscription", mySubscription);
+router.get("/payments", myPayments);
+router.get("/charges", myCharges);
 router.get("/documents", listMyDocuments);
 router.post("/documents", submitDocument);
 router.get("/reports", listMyReports);

@@ -32,6 +32,8 @@ const TABLES = [
   "appointments",
   "charges",
   "donor_credits",
+  "subscriptions",
+  "payments",
   "donor_documents",
   "reports",
   "verifications",
@@ -417,7 +419,12 @@ const TABLE_DEFAULTS = {
   alerts: () => ({ id: randomUUID(), status: "sent", sent_at: new Date().toISOString() }),
   responses: () => ({ id: randomUUID(), outcome: null, responded_at: new Date().toISOString() }),
   donor_credits: () => ({ id: randomUUID(), appointment_id: null, charge_id: null,
-    expires_at: null, created_at: new Date().toISOString() }),
+    subscription_id: null, expires_at: null, created_at: new Date().toISOString() }),
+  subscriptions: () => ({ id: randomUUID(), status: "pending",
+    period_start: new Date().toISOString(), created_at: new Date().toISOString() }),
+  payments: () => ({ id: randomUUID(), status: "created", provider_payment_id: null,
+    charge_id: null, subscription_id: null, credit_applied_paise: 0, failure_reason: null,
+    paid_at: null, created_at: new Date().toISOString() }),
   charges: () => ({ id: randomUUID(), status: "pending", waived_reason: null,
     settled_at: null, credit_applied_paise: 0, created_at: new Date().toISOString() }),
   reports: () => ({ id: randomUUID(), status: "open", created_at: new Date().toISOString() }),
@@ -437,6 +444,9 @@ const UNIQUE_PARTIAL = {
   appointments: [
     { cols: ["facility_id", "scheduled_at", "seat_no"], when: (r) => r.status !== "cancelled" },
   ],
+  // Mirrors subscriptions_one_active_per_user: expired and cancelled rows
+  // pile up as history without blocking the next purchase.
+  subscriptions: [{ cols: ["user_id"], when: (r) => r.status === "active" }],
   // Mirrors donor_credits_one_grant_per_appointment: the constraint applies
   // only to grant rows, so redemptions can share an appointment freely.
   donor_credits: [
@@ -446,6 +456,7 @@ const UNIQUE_PARTIAL = {
 
 const UNIQUE_KEYS = {
   charges: [["appointment_id"]],
+  payments: [["provider", "provider_order_id"]],
   alerts: [["request_id", "donor_user_id"]],
   responses: [["request_id", "donor_user_id"]],
 };

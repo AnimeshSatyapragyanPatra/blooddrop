@@ -330,6 +330,38 @@ def project_report(f):
         "platform fee as its ceiling, which is what prevents the prohibited case from being "
         "reachable at all.", BODY)]
 
+    s += [Paragraph("2.6 Taking payment, and the subscription", H2), Paragraph(
+        "Two things are payable to BloodDrop: a collection charge raised when a donation is booked, "
+        "and a subscription a hospital or blood bank may buy instead of paying our fee per booking. "
+        "The donor is on neither side of either transaction, and there is no column in which an "
+        "amount payable to one could be put.", BODY)]
+    s += [Paragraph(
+        "The gateway is a driver, chosen by configuration, exactly as the alert channels are, and "
+        "the one that ships is a demo: no account, no keys, no network call and no card details "
+        "handled anywhere in the system. What is deliberately not simulated is the shape of the "
+        "flow, which is the part that makes a payment integration correct rather than merely "
+        "present:", BODY)]
+    s += bullets([
+        "The amount is computed on the server from a stored charge or from the plan catalogue. An "
+        "amount posted by a client is ignored rather than trusted.",
+        "The gateway's order id is unique in the database and the settlement is a conditional "
+        "update, so a replayed callback, a double-click or a refreshed return page collects once.",
+        "A result is verified before it is believed. A report that fails verification is discarded "
+        "and the payment is left open and payable - which is not the same outcome as a decline. "
+        "Conflating the two would let anyone who can reach the endpoint kill another user's "
+        "checkout by posting nonsense at it.",
+        "Credit consumed by a payment that then fails is returned to the ledger.",
+    ])
+    s += [Paragraph(
+        "A subscription lowers BloodDrop's own fee and nothing else - the facility's processing "
+        "charge is untouched by it. The rate is copied onto the subscription at purchase and frozen "
+        "there, so re-pricing a plan cannot rewrite what an existing subscriber bought, and a "
+        "partial unique index allows one active subscription per account while keeping expired ones "
+        "as history. What a subscription does not buy is stated in the API's own response: it does "
+        "not buy blood, does not reserve units, and gives no priority in matching. Selling priority "
+        "access to a scarce clinical resource is not a product this project is willing to offer, and "
+        "that is a design decision rather than an omission.", BODY)]
+
     s += [Paragraph("3. Trust and safety", H1), Paragraph(
         "An app that broadcasts medical need and personal contact details creates risks of its own. "
         "Five mechanisms address them.", BODY)]

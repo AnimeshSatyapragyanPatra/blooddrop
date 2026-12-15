@@ -69,24 +69,27 @@ export async function grantForDonation({ userId, appointmentId }) {
 }
 
 /**
- * Set a user's credit against the platform fee of one charge.
+ * Spend credit, up to a ceiling.
  *
- * `platformFeePaise` is the ceiling, deliberately: passing the total here
- * would let credit pay a blood bank, which is the thing this must never do.
+ * The ceiling is the whole safety property of this module, so it is a
+ * required argument rather than something a caller may omit: every caller has
+ * to name the BloodDrop-owned amount it is reducing. Nothing here can see a
+ * facility's processing charge, let alone reduce one.
  */
-export async function redeemAgainstPlatformFee({ userId, platformFeePaise, chargeId }) {
-  const fee = Math.max(0, Math.round(Number(platformFeePaise) || 0));
-  if (fee === 0) return { applied: 0 };
+async function redeem({ userId, ceilingPaise, reason, chargeId = null, subscriptionId = null }) {
+  const ceiling = Math.max(0, Math.round(Number(ceilingPaise) || 0));
+  if (ceiling === 0) return { applied: 0 };
 
   const available = await balancePaise(userId);
-  const applied = Math.min(available, fee);
+  const applied = Math.min(available, ceiling);
   if (applied <= 0) return { applied: 0 };
 
   const { error } = await supabase.from("donor_credits").insert({
     user_id: userId,
     delta_paise: -applied,
-    reason: "redeemed_against_platform_fee",
-    charge_id: chargeId || null,
+    reason,
+    charge_id: chargeId,
+    subscription_id: subscriptionId,
   });
 
   if (error) {
@@ -94,6 +97,60 @@ export async function redeemAgainstPlatformFee({ userId, platformFeePaise, charg
     return { applied: 0 };
   }
   return { applied };
+}
+
+/**
+ * Set a user's credit against the platform fee of one charge.
+ *
+ * `platformFeePaise` is the ceiling, deliberately: passing the total here
+ * would let credit pay a blood bank, which is the thing this must never do.
+ */
+export async function redeemAgainstPlatformFee({ userId, platformFeePaise, chargeId }) {
+  return redeem({
+    userId,
+    ceilingPaise: platformFeePaise,
+    reason: "redeemed_against_platform_fee",
+    chargeId: chargeId || null,
+  });
+}
+
+/**
+ * Set a user's credit against a subscription.
+ *
+ * A subscription is payment for the BloodDrop service and nothing else, so it
+ * is as legitimate a target for credit as our per-booking fee: in both cases
+ * the donor is getting our product cheaper, not being paid for their blood.
+ */
+export async function redeemAgainstSubscription({ userId, pricePaise, subscriptionId }) {
+  return redeem({
+    userId,
+    ceilingPaise: pricePaise,
+    reason: "redeemed_against_subscription",
+    subscriptionId: subscriptionId || null,
+  });
+}
+
+/** Put credit back when a payment it was applied to never completed. */
+export async function refund({ userId, amountPaise, subscriptionId = null, chargeId = null }) {
+  const amount = Math.max(0, Math.round(Number(amountPaise) || 0));
+  if (amount === 0) return { refunded: 0 };
+
+  const { error } = await supabase.from("donor_credits").insert({
+    user_id: userId,
+    delta_paise: amount,
+    reason: "adjustment",
+    charge_id: chargeId,
+    subscription_id: subscriptionId,
+    // A refund restores spending power that was already earned; it does not
+    // mint a fresh grant, so it carries no new expiry.
+    expires_at: null,
+  });
+
+  if (error) {
+    console.error(`[blooddrop] credit refund failed for ${userId}:`, error.message);
+    return { refunded: 0 };
+  }
+  return { refunded: amount };
 }
 
 /** The ledger as a user sees it, newest first. */
@@ -108,6 +165,7 @@ export async function statement(userId, limit = 20) {
   const LABEL = {
     donation_confirmed: "Donation confirmed",
     redeemed_against_platform_fee: "Used against a BloodDrop service fee",
+    redeemed_against_subscription: "Used against a BloodDrop subscription",
     expired: "Credit expired",
     adjustment: "Adjustment",
   };
@@ -132,7 +190,7 @@ export async function balanceView(userId) {
     perDonation: formatPaise(CREDIT_PER_DONATION_PAISE),
     validityDays: CREDIT_VALIDITY_DAYS,
     note:
-      "Earned by donating, and set against BloodDrop's service fee on your own requests. " +
+      "Earned by donating, and set against BloodDrop's service fee or subscription. " +
       "Credit has no cash value, cannot be transferred or withdrawn, and never reduces the " +
       "blood bank's own charge.",
   };

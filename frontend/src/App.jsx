@@ -6,6 +6,7 @@ import AdminOverview from "./pages/AdminOverview.jsx";
 import AdminReports from "./pages/AdminReports.jsx";
 import AdminVerifications from "./pages/AdminVerifications.jsx";
 import AdminDocuments from "./pages/AdminDocuments.jsx";
+import Billing from "./pages/Billing.jsx";
 import BookSlot from "./pages/BookSlot.jsx";
 import FacilityDesk from "./pages/FacilityDesk.jsx";
 import DonorHome from "./pages/DonorHome.jsx";
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/nearby" element={<NearbyRequests />} />
         <Route path="/profile" element={<DonorProfile />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/billing" element={<Billing />} />
 
         <Route path="/requests" element={<MyRequests />} />
         <Route path="/requests/new" element={<NewRequest />} />

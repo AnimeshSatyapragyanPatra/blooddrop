@@ -14,6 +14,7 @@ import { facilityView } from "./facilityController.js";
 import { loadRequest } from "./requestController.js";
 import { formatPaise, quote, quoteView } from "../lib/fees.js";
 import { grantForDonation, redeemAgainstPlatformFee } from "../lib/credits.js";
+import { feeBpsFor } from "../lib/subscriptions.js";
 import { localDateString } from "../lib/eligibility.js";
 
 async function facilityById(id) {
@@ -127,9 +128,12 @@ export async function bookSlot(req, res) {
 
   // Price the collection and attach it to the booking. The payer is the
   // requester — never the donor, who is not paid and is not billed.
+  // The payer's own rate, which their subscription may have lowered. Read at
+  // booking and frozen onto the charge, like every other figure on it.
   const priced = quote({
     processingFeePaise: facility.processing_fee_paise || 0,
     units: request.units_needed,
+    bps: await feeBpsFor(request.requester_id),
   });
 
   const chargeRow = {

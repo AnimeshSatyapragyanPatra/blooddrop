@@ -48,7 +48,7 @@ donation — the donor's 90-day clock resets and they drop out of matching.
 ```bash
 npm run smoke --prefix backend
 ```
-runs the whole flow above against the API (117 assertions) without a browser.
+runs the whole flow above against the API (149 assertions) without a browser.
 
 ## What it does
 
@@ -113,6 +113,30 @@ settle it; the index can. The loser is offered the next seat, or told the slot
 filled up. A cancelled booking drops out of the partial index, which is how it
 releases its seat.
 
+**Taking payment.** The gateway is a driver, the same shape as the alert
+channels, and the one that ships is a demo
+([`payments.js`](backend/src/lib/payments.js)) — no account, no keys, no
+network, and no card details handled anywhere. What is not faked is the shape
+of the flow, because that is the part worth getting right: the amount is
+computed on the server and never read from the request body, the gateway's
+order id is unique in the database so a replayed callback cannot collect
+twice, and a result is verified before it is believed. A report that fails
+verification is discarded and the payment stays open — it is not the same
+thing as a decline, and treating it as one would let anybody kill someone
+else's checkout by posting rubbish at the endpoint. Swapping in Razorpay or
+Stripe means writing a driver; the schema and the controllers do not move.
+
+**Subscriptions.** A hospital or blood bank can pay monthly instead of per
+booking, which lowers BloodDrop's own fee — to nothing, on the top plan
+([`plans.js`](backend/src/lib/plans.js)). The rate is copied onto the
+subscription at purchase and frozen, so re-pricing a plan never rewrites what
+an existing subscriber bought, and one account can hold one active
+subscription — a partial unique index, so expired rows stay as history. A
+subscription buys the service and nothing else: it does not buy blood, does
+not reserve units, and does not give priority in matching. Credit earned by
+donating can be spent on it, for the same reason it can be spent on our
+booking fee — it is our product being discounted, not blood being bought.
+
 **Verified requesters.** Hospitals and blood banks submit a registration number;
 a moderator checks it. The badge is a snapshot taken when the request is posted,
 and cannot be self-assigned.
@@ -147,6 +171,7 @@ Then fill in the keys:
 | `backend/.env` | `SUPABASE_URL` | Project Settings → Data API |
 | `backend/.env` | `SUPABASE_ANON_KEY` | API Keys → publishable (`sb_publishable_…`) |
 | `backend/.env` | `SUPABASE_SERVICE_ROLE_KEY` | API Keys → **secret** (`sb_secret_…`) — server only, never in a `VITE_` variable |
+| `backend/.env` | `PAYMENT_PROVIDER` | optional; `demo` (the default) needs no keys |
 | `frontend/.env.local` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | same URL and publishable key |
 
 Remove `MOCK_DB` / `VITE_MOCK` once the keys are in, then check the wiring:
